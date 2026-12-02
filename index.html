@@ -1,0 +1,150 @@
+<style>
+#gk{font:14px/1.45 Arial,sans-serif;color:#222;padding:16px;max-width:1150px}
+#gk h2{margin:0 0 12px;font-size:21px}#gk h3{margin:14px 0 4px}#gk h4{margin:16px 0 6px}#gk small{color:#666;font-weight:400}
+#gk .tb button{padding:8px 16px;border:1px solid #1F3864;background:#fff;color:#1F3864;cursor:pointer;margin-right:4px}
+#gk .tb button.on{background:#1F3864;color:#fff}
+#gk input,#gk select,#gk textarea{padding:6px;border:1px solid #aaa;border-radius:3px;font:inherit;margin:2px 4px 2px 0}
+#gk button{padding:6px 12px;border:1px solid #888;background:#f3f3f3;border-radius:3px;cursor:pointer;font:inherit}
+#gk button.pr{background:#1F3864;color:#fff;border-color:#1F3864}
+#gk table{border-collapse:collapse;width:100%;margin:6px 0}#gk th{background:#1F3864;color:#fff;text-align:left}
+#gk td,#gk th{border:1px solid #ccc;padding:5px 8px}#gk tr.r{cursor:pointer}#gk tr.r:hover{background:#eef3fb}
+#gk .ch{padding:2px 8px;border-radius:10px;font-size:12px;color:#fff}#gk .ok{background:#2e7d32}#gk .warn{background:#ef8f00}#gk .bad{background:#c62828}
+#gk p.bad{background:none;color:#c62828;font-weight:700}
+#gk .f{display:grid;grid-template-columns:200px 1fr;gap:6px;max-width:760px;align-items:center}
+#gk .row{margin:8px 0}#gk pre{background:#f6f6f6;padding:8px;max-height:170px;overflow:auto;font-size:12px;white-space:pre-wrap}
+#gk .ck{columns:2;max-width:800px}
+</style>
+<div id="gk"></div>
+<script>
+geotab.addin.gescabsconductores=function(){
+var ROOT='GroupCompanyId',api,root,G={},P={},D={},UG={},users=[],devs=[],cfg={},co=new Set(),zset=new Set(),cand=[],tab='buscar',mode='u',sel=null,busy=false;
+var esc=function(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})};
+var call=function(m,p){return new Promise(function(o,k){api.call(m,p,o,k)})};
+var multi=function(c){return new Promise(function(o,k){api.multiCall(c,o,k)})};
+var $=function(s){return root.querySelector(s)};
+var LG='';var log=function(m){LG=new Date().toLocaleTimeString()+'  '+m+'\n'+LG;var l=$('#lg');if(l)l.textContent=LG};
+var nm=function(id){return G[id]?G[id].name:id};
+var ids=function(a){return(a||[]).map(function(x){return x.id})};
+var full=function(u){return((u.firstName||'')+' '+(u.lastName||'')).trim()||u.name};
+var pl=function(d){return d.licensePlate||d.name};
+var byName=function(re){return Object.values(G).find(function(g){return re.test(g.name)})};
+function desc(id){if(D[id])return D[id];var s=new Set([id]);D[id]=s;((G[id]||{}).children||[]).forEach(function(c){desc(c.id).forEach(function(x){s.add(x)})});return s}
+function coOf(g){var n=0;while(g&&n++<30){if(co.has(g))return g;g=P[g]}return null}
+function isInd(x){return x!==ROOT&&G[x]&&!co.has(x)&&!zset.has(x)&&((UG[x]&&UG[x].length<=2)||/autoriz/i.test(G[x].comments||''))}
+function emV(d){var s=new Set();ids(d.groups).forEach(function(g){var c=coOf(g);if(c)s.add(c)});return Array.from(s).map(nm).join(', ')||'—'}
+function zn(d){return ids(d.groups).filter(function(x){return zset.has(x)}).map(nm).join(', ')||'—'}
+function auth(u){var g=ids(u.driverGroups);if(g.indexOf(ROOT)>=0)return null;var s=new Set();g.forEach(function(x){desc(x).forEach(function(y){s.add(y)})});return devs.filter(function(d){return ids(d.groups).some(function(x){return s.has(x)})})}
+function alrt(u){var g=ids(u.driverGroups);if(g.indexOf(ROOT)>=0)return['bad','Acceso a toda la flota'];if(!g.length)return['bad','Sin grupo'];
+if(g.some(function(x){return co.has(x)||(UG[x]||[]).length>2}))return['warn','Grupo compartido o de empresa'];
+if(g.some(function(x){return!coOf(x)}))return['warn','Grupo fuera de una empresa'];if(g.length>1)return['warn','Varios grupos'];return['ok','Correcto']}
+function empU(u){var g=ids(u.driverGroups);if(g.indexOf(ROOT)>=0)return'Todas (raíz)';var s=new Set();g.forEach(function(x){var c=coOf(x);if(c)s.add(c)});return Array.from(s).map(nm).join(', ')||'—'}
+
+async function load(){
+ var r=await multi([['Get',{typeName:'Group'}],['Get',{typeName:'User',search:{isDriver:true}}],['Get',{typeName:'Device'}]]);
+ G={};P={};D={};UG={};r[0].forEach(function(g){G[g.id]=g});
+ r[0].forEach(function(g){(g.children||[]).forEach(function(c){P[c.id]=g.id});if(g.parent&&g.parent.id)P[g.id]=g.parent.id});
+ users=r[1];var n=Date.now();devs=r[2].filter(function(d){return!d.activeTo||new Date(d.activeTo)>n});
+ users.forEach(function(u){ids(u.driverGroups).forEach(function(g){(UG[g]=UG[g]||[]).push(u)})});
+ try{cfg=JSON.parse(localStorage.getItem('gk_cfg')||'{}')}catch(e){cfg={}}
+ var z=byName(/^zonas? de trabajo/i);zset=z?desc(z.id):new Set();
+ var cd=byName(/^conductores$/i),tp=byName(/^tipo de veh/i),ex=new Set();
+ [cd,tp].forEach(function(x){if(x)desc(x.id).forEach(function(y){ex.add(y)})});zset.forEach(function(y){ex.add(y)});
+ var dc={};devs.forEach(function(d){ids(d.groups).forEach(function(g){dc[g]=(dc[g]||0)+1})});
+ cand=Object.values(G).filter(function(g){return!/^Group/.test(g.id)&&!ex.has(g.id)&&(dc[g.id]||0)>=2});
+ co=new Set(cfg.co&&cfg.co.length?cfg.co:cand.map(function(g){return g.id}));
+ if(!cfg.sec){var k=byName(/usuario keyless/i);if(k)cfg.sec=k.id}
+}
+function clear(){var s=G['GroupSecurityId']?desc('GroupSecurityId'):new Set();s.delete('GroupSecurityId');return Array.from(s).map(function(i){return G[i]}).filter(Boolean)}
+function coOpts(sel){var l=Array.from(co).filter(function(i){return G[i]}).sort(function(a,b){return nm(a).localeCompare(nm(b))});
+ return'<option value="">— empresa —</option>'+l.map(function(i){return'<option value="'+i+'"'+(i===sel?' selected':'')+'>'+esc(nm(i))+'</option>'}).join('')}
+function dl(id,items){return'<datalist id="'+id+'">'+items.map(function(v){return'<option value="'+esc(v)+'">'}).join('')+'</datalist>'}
+var uLabel=function(u){return full(u)+' <'+u.name+'>'};
+
+async function editDev(dids,fn){for(var i=0;i<dids.length;i+=40){var part=dids.slice(i,i+40);
+ var ds=await multi(part.map(function(id){return['Get',{typeName:'Device',search:{id:id}}]}));
+ await multi(ds.map(function(r){var d=r[0];d.groups=fn(ids(d.groups)).map(function(id){return{id:id}});return['Set',{typeName:'Device',entity:d}]}))}}
+async function assign(u,dids,rep){var g=ids(u.driverGroups).find(isInd);if(!g)throw new Error('El conductor no tiene grupo individual: usa "Mover a empresa" primero');var c=coOf(g);
+ await editDev(dids,function(a){var r=rep?a.filter(function(x){return!isInd(x)}):a.slice();if(r.indexOf(g)<0)r.push(g);if(c&&r.indexOf(c)<0)r.push(c);return r})}
+async function unassign(u,dids){var m=new Set(ids(u.driverGroups).filter(isInd));await editDev(dids,function(a){return a.filter(function(x){return!m.has(x)})})}
+function findDevs(txt){return txt.split(/[,;\n]+/).map(function(t){return t.trim().toLowerCase()}).filter(Boolean).map(function(t){
+ var d=devs.find(function(x){return pl(x).toLowerCase()===t||(x.name||'').toLowerCase()===t||(x.licensePlate||'').toLowerCase()===t});if(!d)throw new Error('Vehículo no encontrado: '+t);return d})}
+function warnCo(ds,c){var o=ds.filter(function(d){var e=ids(d.groups).map(coOf).filter(Boolean);return e.length&&e.indexOf(c)<0});
+ return o.length?confirm('Estos vehículos pertenecen a otra empresa: '+o.map(pl).join(', ')+'\n¿Continuar de todos modos?'):true}
+async function createDriver(f){
+ if(users.some(function(u){return u.name.toLowerCase()===f.email.toLowerCase()}))throw new Error('Ya existe un usuario con ese email: búscalo y usa "Mover a empresa"');
+ var ds=findDevs(f.devs);if(!warnCo(ds,f.co))return;
+ var gn=(f.fn+' '+f.ln).trim(),sib=((G[f.co]||{}).children||[]).map(function(c){return nm(c.id)});if(sib.indexOf(gn)>=0)gn+=' '+(f.emp||f.email.split('@')[0]);
+ log('1/3 Creando grupo "'+gn+'" dentro de '+nm(f.co)+'…');
+ var gid=await call('Add',{typeName:'Group',entity:{name:gn,parent:{id:f.co},comments:'Autorización uso de vehículos',color:{r:0,g:0,b:255,a:0}}});
+ log('2/3 Creando usuario conductor…');
+ try{await call('Add',{typeName:'User',entity:{name:f.email,firstName:f.fn,lastName:f.ln,phoneNumber:f.tel,employeeNo:f.emp,isDriver:true,password:f.pw,changePassword:f.chg,userAuthenticationType:'BasicAuthentication',
+  companyGroups:[{id:gid}],driverGroups:[{id:gid}],securityGroups:[{id:f.sec}],reportGroups:[],privateUserGroups:[],activeFrom:new Date().toISOString(),activeTo:'2050-01-01T00:00:00.000Z',language:'es',countryCode:'es',timeZoneId:'Europe/Madrid',isMetric:true}})}
+ catch(e){await call('Remove',{typeName:'Group',entity:{id:gid}}).catch(function(){});throw e}
+ if(ds.length){log('3/3 Autorizando '+ds.length+' vehículo(s)…');await editDev(ds.map(function(d){return d.id}),function(a){var r=a.slice();if(r.indexOf(gid)<0)r.push(gid);if(r.indexOf(f.co)<0)r.push(f.co);return r})}
+ log('✔ Conductor '+f.email+' creado en '+nm(f.co)+' (grupo "'+gn+'")')}
+async function migrate(u,c){
+ var g0=ids(u.driverGroups),own=g0.find(function(x){return isInd(x)&&(UG[x]||[]).length===1}),gid=own;
+ if(own){log('Moviendo grupo "'+nm(own)+'" a '+nm(c)+'…');var g=(await call('Get',{typeName:'Group',search:{id:own}}))[0];g.parent={id:c};await call('Set',{typeName:'Group',entity:g})}
+ else{log('Creando grupo individual en '+nm(c)+'…');gid=await call('Add',{typeName:'Group',entity:{name:full(u),parent:{id:c},comments:'Autorización uso de vehículos',color:{r:0,g:0,b:255,a:0}}})}
+ var uu=(await call('Get',{typeName:'User',search:{id:u.id}}))[0];uu.companyGroups=[{id:gid}];uu.driverGroups=[{id:gid}];
+ try{uu.accessGroupFilter=null;await call('Set',{typeName:'User',entity:uu})}catch(e){delete uu.accessGroupFilter;await call('Set',{typeName:'User',entity:uu})}
+ log('✔ '+full(u)+' ahora solo tiene su grupo individual en '+nm(c)+'. Autoriza sus vehículos desde el detalle.')}
+
+function shell(){root.innerHTML='<h2>Conductores y accesos Keyless</h2><div class="tb">'+[['buscar','Buscar y asignar'],['nuevo','Nuevo conductor'],['config','Configuración']].map(function(t){return'<button data-t="'+t[0]+'" class="'+(t[0]===tab?'on':'')+'">'+t[1]+'</button>'}).join('')+'</div><div id="b"></div><h4>Registro</h4><pre id="lg"></pre>';$('#lg').textContent=LG;body()}
+function body(){var b=$('#b');
+ if(tab==='buscar'){b.innerHTML='<div class="row"><select id="md"><option value="u">Conductores</option><option value="v"'+(mode==='v'?' selected':'')+'>Vehículos</option></select><input id="q" size="40" placeholder="Nombre, email, nº empleado o matrícula"> <button id="rl">Recargar datos</button> <small>'+users.length+' conductores · '+devs.length+' vehículos · '+co.size+' empresas</small></div><div id="rs"></div><div id="dt"></div>';res();det()}
+ else if(tab==='nuevo')b.innerHTML=formNew();else b.innerHTML=formCfg()}
+function res(){var q=($('#q')||{}).value||'';q=q.toLowerCase();var h;
+ if(mode==='u'){var l=users.filter(function(u){return!q||(full(u)+' '+u.name+' '+(u.employeeNo||'')).toLowerCase().indexOf(q)>=0}).slice(0,80);
+  h='<table><tr><th>Conductor</th><th>Email</th><th>Empresa</th><th>Estado</th></tr>'+l.map(function(u){var a=alrt(u);return'<tr class="r" data-r="'+u.id+'"><td>'+esc(full(u))+'</td><td>'+esc(u.name)+'</td><td>'+esc(empU(u))+'</td><td><span class="ch '+a[0]+'">'+a[1]+'</span></td></tr>'}).join('')+'</table>'}
+ else{var l2=devs.filter(function(d){return!q||(pl(d)+' '+(d.name||'')+' '+(d.serialNumber||'')).toLowerCase().indexOf(q)>=0}).slice(0,80);
+  h='<table><tr><th>Vehículo</th><th>Empresa</th><th>Zona</th></tr>'+l2.map(function(d){return'<tr class="r" data-r="'+d.id+'"><td>'+esc(pl(d))+'</td><td>'+esc(emV(d))+'</td><td>'+esc(zn(d))+'</td></tr>'}).join('')+'</table>'}
+ $('#rs').innerHTML=h}
+function det(){var e=$('#dt');if(!e||!sel)return;var h='';
+ if(mode==='u'){var u=users.find(function(x){return x.id===sel});if(!u)return;var a=auth(u),al=alrt(u),m=ids(u.driverGroups).filter(isInd);
+  h='<h3>'+esc(full(u))+' <small>'+esc(u.name)+'</small></h3><p><span class="ch '+al[0]+'">'+al[1]+'</span> Empresa: <b>'+esc(empU(u))+'</b> · Grupos: '+esc(ids(u.driverGroups).map(nm).join(', ')||'—')+'</p>';
+  if(!a)h+='<p class="bad">Ve toda la flota ('+devs.length+' vehículos). Muévelo a su empresa.</p>';
+  else h+='<table><tr><th>Vehículo autorizado</th><th>Empresa</th><th>Zona de trabajo</th><th></th></tr>'+(a.map(function(d){var own=ids(d.groups).some(function(x){return m.indexOf(x)>=0});return'<tr><td>'+esc(pl(d))+'</td><td>'+esc(emV(d))+'</td><td>'+esc(zn(d))+'</td><td>'+(own?'<button data-a="un" data-d="'+d.id+'">Quitar</button>':'<small>por grupo compartido</small>')+'</td></tr>'}).join('')||'<tr><td colspan="4">Sin vehículos autorizados</td></tr>')+'</table>';
+  h+='<h4>Autorizar vehículos</h4><input id="av" size="36" list="dv" placeholder="Matrícula(s), separadas por comas">'+dl('dv',devs.map(pl))+'<label><input type="checkbox" id="rp"> Dejarlo como único conductor del vehículo</label> <button class="pr" data-a="as">Autorizar</button>'+
+  '<h4>Mover a empresa</h4><select id="mc">'+coOpts()+'</select><button data-a="mg">Crear/mover su grupo a esa empresa</button><br><small>Deja al conductor solo con su grupo individual dentro de la empresa.</small>'}
+ else{var d=devs.find(function(x){return x.id===sel});if(!d)return;var dg=new Set(ids(d.groups)),rows=[],root_=0;
+  users.forEach(function(u){var g=ids(u.driverGroups);if(g.indexOf(ROOT)>=0){root_++;return}var via=g.filter(function(x){return Array.from(desc(x)).some(function(y){return dg.has(y)})});if(via.length)rows.push([u,via])});
+  h='<h3>'+esc(pl(d))+' <small>'+esc(d.serialNumber||'')+'</small></h3><p>Empresa: <b>'+esc(emV(d))+'</b> · Zona: <b>'+esc(zn(d))+'</b> · Grupos: '+esc(ids(d.groups).map(nm).join(', '))+'</p>'+
+  (root_?'<p class="bad">'+root_+' conductores con acceso a toda la flota (grupo raíz) también pueden abrirlo.</p>':'')+
+  '<table><tr><th>Conductor con acceso</th><th>Vía grupo</th><th></th></tr>'+(rows.map(function(r){var own=r[1].some(function(x){return dg.has(x)&&isInd(x)});return'<tr><td>'+esc(full(r[0]))+'</td><td>'+esc(r[1].map(nm).join(', '))+'</td><td>'+(own?'<button data-a="rm" data-u="'+r[0].id+'">Quitar</button>':'')+'</td></tr>'}).join('')||'<tr><td colspan="3">Ningún conductor</td></tr>')+'</table>'+
+  '<h4>Autorizar conductor</h4><input id="ad" size="44" list="du" placeholder="Nombre o email">'+dl('du',users.map(uLabel))+'<label><input type="checkbox" id="rp"> Único conductor</label> <button class="pr" data-a="ad">Autorizar</button>'}
+ e.innerHTML=h}
+function formNew(){var sc=clear();return'<h3>Nuevo conductor</h3><div class="f"><label>Email (usuario) *</label><input id="n_e"><label>Nombre *</label><input id="n_f"><label>Apellidos *</label><input id="n_l"><label>Teléfono</label><input id="n_t"><label>Nº de empleado</label><input id="n_m">'+
+ '<label>Empresa *</label><select id="n_c">'+coOpts()+'</select><label>Perfil de seguridad</label><select id="n_s">'+sc.map(function(g){return'<option value="'+g.id+'"'+(g.id===cfg.sec?' selected':'')+'>'+esc(g.name)+'</option>'}).join('')+'</select>'+
+ '<label>Contraseña inicial *</label><span><input id="n_p" size="18"><button data-a="pw">Generar</button> <label><input type="checkbox" id="n_g" checked> Cambiar al entrar</label></span><label>Vehículos a autorizar</label><span><input id="n_v" size="40" list="dv" placeholder="Matrículas separadas por comas">'+dl('dv',devs.map(pl))+'</span></div>'+
+ '<div class="row"><button class="pr" data-a="cr">Crear conductor, grupo y asignación</button></div><small>Orden: 1) grupo individual dentro de la empresa · 2) usuario conductor con ese grupo · 3) grupo añadido a los vehículos (junto con el de empresa).</small>'}
+function formCfg(){var all=Array.from(new Set(cand.map(function(g){return g.id}).concat(Array.from(co)))).filter(function(i){return G[i]}).sort(function(a,b){return nm(a).localeCompare(nm(b))});
+ return'<h3>Configuración</h3><p>Marca los grupos que son <b>empresas</b> (los grupos individuales de conductor colgarán de ellos). Sugeridos: grupos usados en 2 o más vehículos fuera de Conductores, Zonas y Tipo de vehículo.</p><div class="ck">'+all.map(function(i){return'<label><input type="checkbox" class="cc" value="'+i+'"'+(co.has(i)?' checked':'')+'> '+esc(nm(i))+'</label><br>'}).join('')+'</div>'+
+ '<div class="row"><button class="pr" data-a="sv">Guardar empresas</button></div><h4>Crear nueva empresa</h4><input id="ne" placeholder="Nombre de la empresa"><button data-a="ce">Crear en el grupo raíz</button>'+
+ '<h4>Perfil de seguridad por defecto</h4><select id="cs">'+clear().map(function(g){return'<option value="'+g.id+'"'+(g.id===cfg.sec?' selected':'')+'>'+esc(g.name)+'</option>'}).join('')+'</select><button data-a="ss">Guardar</button>'}
+
+async function run(fn,after){if(busy)return;busy=true;try{await fn();if(after!==false){await load();shell()}}catch(e){log('ERROR: '+(e&&(e.message||e.name)||JSON.stringify(e)))}busy=false}
+function val(id){return(($('#'+id)||{}).value||'').trim()}
+function onClick(ev){var t=ev.target.closest('[data-t],[data-a],[data-r]');if(!t)return;
+ if(t.dataset.t){tab=t.dataset.t;shell();return}
+ if(t.dataset.r){sel=t.dataset.r;det();return}
+ var a=t.dataset.a,u=users.find(function(x){return x.id===sel});
+ if(a==='pw'){$('#n_p').value=Math.random().toString(36).slice(2,8)+Math.random().toString(36).slice(2,6).toUpperCase()+'#7a';return}
+ if(a==='as')return run(async function(){var ds=findDevs(val('av'));if(!ds.length)throw new Error('Indica al menos una matrícula');var c=coOf(ids(u.driverGroups).find(isInd));if(c&&!warnCo(ds,c))return;await assign(u,ds.map(function(d){return d.id}),$('#rp').checked);log('✔ '+ds.length+' vehículo(s) autorizados a '+full(u))});
+ if(a==='un')return run(async function(){await unassign(u,[t.dataset.d]);log('✔ Vehículo retirado a '+full(u))});
+ if(a==='mg')return run(async function(){var c=val('mc');if(!c)throw new Error('Elige una empresa');await migrate(u,c)});
+ if(a==='ad')return run(async function(){var tx=val('ad').toLowerCase(),d=devs.find(function(x){return x.id===sel}),uu=users.find(function(x){return uLabel(x).toLowerCase()===tx||x.name.toLowerCase()===tx});if(!uu)throw new Error('Conductor no encontrado');await assign(uu,[d.id],$('#rp').checked);log('✔ '+full(uu)+' autorizado en '+pl(d))});
+ if(a==='rm')return run(async function(){var uu=users.find(function(x){return x.id===t.dataset.u});await unassign(uu,[sel]);log('✔ '+full(uu)+' retirado del vehículo')});
+ if(a==='cr')return run(async function(){var f={email:val('n_e'),fn:val('n_f'),ln:val('n_l'),tel:val('n_t'),emp:val('n_m'),co:val('n_c'),sec:val('n_s'),pw:val('n_p'),chg:$('#n_g').checked,devs:val('n_v')};
+  if(!f.email||!f.fn||!f.ln||!f.co||!f.pw)throw new Error('Faltan campos obligatorios (email, nombre, apellidos, empresa, contraseña)');await createDriver(f)});
+ if(a==='sv'){cfg.co=Array.from(root.querySelectorAll('.cc:checked')).map(function(x){return x.value});localStorage.setItem('gk_cfg',JSON.stringify(cfg));return run(async function(){log('Empresas guardadas: '+cfg.co.length)})}
+ if(a==='ss'){cfg.sec=val('cs');localStorage.setItem('gk_cfg',JSON.stringify(cfg));return run(async function(){log('Perfil por defecto guardado')})}
+ if(a==='ce')return run(async function(){var n=val('ne');if(!n)throw new Error('Escribe el nombre');var id=await call('Add',{typeName:'Group',entity:{name:n,parent:{id:ROOT},color:{r:0,g:0,b:255,a:0}}});cfg.co=Array.from(co).concat([id]);localStorage.setItem('gk_cfg',JSON.stringify(cfg));log('✔ Empresa creada: '+n)})}
+return{
+ initialize:function(a,s,cb){api=a;root=document.getElementById('gk');root.onclick=onClick;
+  root.oninput=function(e){if(e.target.id==='q')res()};root.onchange=function(e){if(e.target.id==='md'){mode=e.target.value;sel=null;$('#dt').innerHTML='';res()}};
+  shell();log('Cargando datos de la base…');load().then(function(){shell();log('Datos cargados. Revisa en Configuración que las empresas detectadas sean correctas.')},function(e){log('ERROR al cargar: '+(e&&e.message||JSON.stringify(e)))}).then(cb)},
+ focus:function(a){api=a;if(!busy)load().then(shell).catch(function(){})},
+ blur:function(){}}
+};
+</script>
